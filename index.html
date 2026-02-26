@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Black Gold Cashback</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Poppins',sans-serif;}
+
+body{
+  background:#ffffff;
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  min-height:100vh;
+}
+
+.app{
+  width:100%;
+  max-width:400px;
+  padding:20px;
+}
+
+/* CARTÃO 3D */
+
+.card-container{ perspective:1000px; }
+
+.card{
+  width:100%;
+  border-radius:20px;
+  background:linear-gradient(145deg,#000000,#1a1a1a);
+  padding:25px;
+  color:white;
+  box-shadow:0 25px 40px rgba(0,0,0,0.4);
+  transition:0.4s;
+}
+
+.card-container:hover .card{
+  transform:rotateY(8deg) rotateX(5deg);
+}
+
+.chip{
+  width:55px;
+  height:40px;
+  background:linear-gradient(#d4af37,#b9972f);
+  border-radius:8px;
+  margin-bottom:20px;
+}
+
+.balance-title{font-size:13px;opacity:0.8;}
+.balance{
+  font-size:26px;
+  color:#d4af37;
+  font-weight:600;
+  margin-top:5px;
+}
+
+.stats{
+  margin-top:15px;
+  font-size:12px;
+  border-top:1px solid rgba(212,175,55,0.3);
+  padding-top:10px;
+}
+
+.stat-item{
+  display:flex;
+  justify-content:space-between;
+  margin-bottom:5px;
+}
+
+.gold{color:#d4af37;}
+
+button{
+  width:100%;
+  padding:14px;
+  border:none;
+  border-radius:12px;
+  font-weight:600;
+  cursor:pointer;
+  margin-top:10px;
+}
+
+.scan-btn{background:#d4af37;color:black;}
+.close-btn{background:#555;color:white;}
+.redeem-btn{
+  background:black;
+  color:#d4af37;
+  border:2px solid #d4af37;
+}
+.clear-btn{background:#e74c3c;color:white;}
+
+.history{margin-top:20px;}
+
+.transaction{
+  background:#f9f9f9;
+  padding:10px;
+  border-radius:10px;
+  margin-bottom:8px;
+  display:flex;
+  justify-content:space-between;
+  font-size:14px;
+  box-shadow:0 3px 8px rgba(0,0,0,0.05);
+}
+
+video{
+  width:100%;
+  margin-top:15px;
+  border-radius:12px;
+  display:none;
+}
+
+/* POPUP SUCESSO */
+
+.sucesso-box{
+  position:fixed;
+  top:0;
+  left:0;
+  width:100%;
+  height:100%;
+  background:rgba(0,0,0,0.6);
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  visibility:hidden;
+  opacity:0;
+  transition:0.3s;
+  z-index:999;
+}
+
+.sucesso-box.active{
+  visibility:visible;
+  opacity:1;
+}
+
+.sucesso-card{
+  background:white;
+  padding:25px;
+  border-radius:20px;
+  text-align:center;
+  width:85%;
+  max-width:320px;
+  animation:pop 0.4s ease;
+}
+
+.sucesso-card h2{
+  color:#d4af37;
+  margin-bottom:10px;
+}
+
+@keyframes pop{
+  0%{transform:scale(0.7);opacity:0;}
+  100%{transform:scale(1);opacity:1;}
+}
+</style>
+</head>
+
+<body>
+
+<div class="app">
+
+<div class="card-container">
+  <div class="card">
+    <div class="chip"></div>
+    <div class="balance-title">Saldo disponível</div>
+    <div class="balance" id="saldo">R$ 0.00</div>
+
+    <div class="stats">
+      <div class="stat-item">
+        <span>Cashback</span>
+        <span class="gold">10%</span>
+      </div>
+      <div class="stat-item">
+        <span>Serviços realizados</span>
+        <span id="totalServicos">0</span>
+      </div>
+      <div class="stat-item">
+        <span>Total movimentado</span>
+        <span id="totalGasto">R$ 0.00</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<button class="scan-btn" onclick="iniciarCamera()">📷 Escanear QR Code</button>
+<button class="close-btn" onclick="pararCamera()">❌ Fechar Câmera</button>
+<button class="redeem-btn" onclick="resgatarTudo()">💸 Resgatar Tudo</button>
+<button class="clear-btn" onclick="limparHistorico()">🧹 Limpar Histórico</button>
+
+<video id="video" autoplay playsinline></video>
+
+<div class="history" id="lista"></div>
+
+</div>
+
+<!-- POPUP -->
+<div id="sucessoBox" class="sucesso-box">
+  <div class="sucesso-card">
+    <h2>Cashback Adicionado 🎉</h2>
+    <p id="valorServico"></p>
+    <p id="valorCashback"></p>
+  </div>
+</div>
+
+<script>
+const PERCENTUAL = 0.10;
+let stream = null;
+let scanning = false;
+
+/* CARREGAR DADOS */
+function carregar(){
+  let saldo = parseFloat(localStorage.getItem("saldo")||0);
+  document.getElementById("saldo").innerText="R$ "+saldo.toFixed(2);
+
+  let historico=JSON.parse(localStorage.getItem("historico"))||[];
+
+  let totalServicos=historico.filter(h=>h.tipo==="Venda").length;
+  let totalGasto=historico
+      .filter(h=>h.tipo==="Venda")
+      .reduce((a,b)=>a+parseFloat(b.valor),0);
+
+  document.getElementById("totalServicos").innerText=totalServicos;
+  document.getElementById("totalGasto").innerText="R$ "+totalGasto.toFixed(2);
+
+  const lista=document.getElementById("lista");
+  lista.innerHTML="";
+
+  historico.slice().reverse().forEach(item=>{
+    lista.innerHTML+=`
+      <div class="transaction">
+        <span>${item.tipo} R$ ${item.valor}</span>
+        <span style="color:${item.tipo==='Resgate'?'red':'green'};">
+        ${item.tipo==='Resgate'?'-':'+'}R$ ${item.cashback}
+        </span>
+      </div>
+    `;
+  });
+}
+
+/* INICIAR CÂMERA */
+async function iniciarCamera(){
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:{ideal:"environment"}},
+      audio:false
+    });
+
+    const video=document.getElementById("video");
+    video.style.display="block";
+    video.srcObject=stream;
+    await video.play();
+
+    scanning=true;
+    requestAnimationFrame(scanFrame);
+
+  }catch(err){
+    alert("Erro ao acessar câmera: "+err.message);
+  }
+}
+
+/* LOOP SCAN */
+function scanFrame(){
+  if(!scanning) return;
+
+  const video=document.getElementById("video");
+  const canvas=document.createElement("canvas");
+  const ctx=canvas.getContext("2d");
+
+  canvas.width=video.videoWidth;
+  canvas.height=video.videoHeight;
+
+  ctx.drawImage(video,0,0,canvas.width,canvas.height);
+
+  const imageData=ctx.getImageData(0,0,canvas.width,canvas.height);
+  const code=jsQR(imageData.data,canvas.width,canvas.height);
+
+  if(code){
+    scanning=false;
+    pararCamera();
+    processarQR(code.data);
+  }else{
+    requestAnimationFrame(scanFrame);
+  }
+}
+
+/* PARAR CÂMERA */
+function pararCamera(){
+  scanning=false;
+  const video=document.getElementById("video");
+  video.style.display="none";
+  if(stream){
+    stream.getTracks().forEach(track=>track.stop());
+    stream=null;
+  }
+}
+
+/* PROCESSAR QR */
+function processarQR(dados){
+  if(dados.startsWith("CASHBACK:")){
+      const valorTexto = dados.replace("CASHBACK:","");
+      const valor = parseFloat(valorTexto);
+
+      if(isNaN(valor)){
+        alert("Valor inválido no QR");
+        return;
+      }
+
+      gerarCashback(valor);
+  } else {
+      alert("QR inválido");
+  }
+}
+
+/* GERAR CASHBACK */
+function gerarCashback(valor){
+  const cashback=valor*PERCENTUAL;
+
+  let saldo=parseFloat(localStorage.getItem("saldo")||0);
+  saldo+=cashback;
+  localStorage.setItem("saldo",saldo);
+
+  let historico=JSON.parse(localStorage.getItem("historico"))||[];
+  historico.push({
+    tipo:"Venda",
+    valor:valor.toFixed(2),
+    cashback:cashback.toFixed(2)
+  });
+
+  localStorage.setItem("historico",JSON.stringify(historico));
+
+  carregar();
+
+  document.getElementById("valorServico").innerText =
+      "Valor do Serviço: R$ " + valor.toFixed(2);
+
+  document.getElementById("valorCashback").innerText =
+      "Cashback Ganho: R$ " + cashback.toFixed(2);
+
+  const box=document.getElementById("sucessoBox");
+  box.classList.add("active");
+
+  setTimeout(()=>{
+      box.classList.remove("active");
+  },2500);
+}
+
+/* RESGATAR */
+function resgatarTudo(){
+  let saldo=parseFloat(localStorage.getItem("saldo")||0);
+  if(saldo<=0){alert("Sem saldo disponível");return;}
+
+  localStorage.setItem("saldo",0);
+
+  let historico=JSON.parse(localStorage.getItem("historico"))||[];
+  historico.push({
+    tipo:"Resgate",
+    valor:saldo.toFixed(2),
+    cashback:saldo.toFixed(2)
+  });
+
+  localStorage.setItem("historico",JSON.stringify(historico));
+  carregar();
+}
+
+/* LIMPAR */
+function limparHistorico(){
+  if(confirm("Deseja limpar o histórico?")){
+    localStorage.setItem("historico","[]");
+    carregar();
+  }
+}
+
+carregar();
+</script>
+
+</body>
+</html>
